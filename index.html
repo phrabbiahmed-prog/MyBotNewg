@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Universal AI Chat Interface</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            overflow: hidden;
+        }
+        #app-container {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            height: 100dvh;
+        }
+        .sidebar-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 40;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+        .sidebar-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        .sidebar {
+            position: fixed;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 280px;
+            z-index: 50;
+            transform: translateX(-100%);
+            transition: transform 0.3s ease;
+        }
+        .sidebar.open {
+            transform: translateX(0);
+        }
+        @media (min-width: 768px) {
+            .sidebar {
+                position: relative;
+                transform: translateX(0);
+                flex-shrink: 0;
+            }
+            .sidebar-overlay {
+                display: none;
+            }
+        }
+        .chat-container {
+            flex: 1;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+        }
+        .input-area {
+            flex-shrink: 0;
+            padding: 12px 16px;
+            padding-bottom: max(12px, env(safe-area-inset-bottom));
+        }
+        pre {
+            background: #1e1e1e;
+            border-radius: 8px;
+            padding: 12px;
+            overflow-x: auto;
+            margin: 8px 0;
+        }
+        pre code {
+            color: #d4d4d4;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+            white-space: pre;
+        }
+        .dark pre {
+            background: #0d0d0d;
+        }
+        .message-content p {
+            margin: 0 0 8px 0;
+        }
+        .message-content p:last-child {
+            margin-bottom: 0;
+        }
+        .message-content ul, .message-content ol {
+            margin: 8px 0;
+            padding-left: 20px;
+        }
+        .message-content code:not(pre code) {
+            background: #e5e7eb;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+        .dark .message-content code:not(pre code) {
+            background: #374151;
+        }
+        .typing-cursor {
+            display: inline-block;
+            width: 2px;
+            height: 1em;
+            background: currentColor;
+            animation: blink 1s infinite;
+            vertical-align: text-bottom;
+            margin-left: 2px;
+        }
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+        .chat-item:hover .chat-actions {
+            opacity: 1;
+        }
+        .chat-actions {
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        @media (max-width: 767px) {
+            .chat-actions {
+                opacity: 1;
+            }
+        }
+        textarea {
+            resize: none;
+        }
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .modal-content {
+            background: white;
+            border-radius: 16px;
+            max-width: 500px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .dark .modal-content {
+            background: #1f2937;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #d1d5db;
+            border-radius: 3px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #4b5563;
+        }
+        .image-preview-container {
+            position: relative;
+            display: inline-block;
+            margin: 4px;
+        }
+        .image-preview {
+            max-width: 100px;
+            max-height: 100px;
+            border-radius: 8px;
+            object-fit: cover;
+        }
+        .image-preview-remove {
+            position: absolute;
+            top: -6px;
+            right: -6px;
+            width: 20px;
+            height: 20px;
+            background: #ef4444;
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .message-image {
+            max-width: 300px;
+            max-height: 300px;
+            border-radius: 12px;
+            margin-top: 8px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .message-image:hover {
+            transform: scale(1.02);
+        }
+        .image-modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 200;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .image-modal img {
+            max-width: 95%;
+            max-height: 95%;
+            object-fit: contain;
+            border-radius: 8px;
+        }
+        .image-modal-close {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 40px;
+            height: 40px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 24px;
+        }
+        .attachment-btn {
+            transition: all 0.2s;
+        }
+        .attachment-btn:hover {
+            background: rgba(59, 130, 246, 0.1);
+        }
+        .dark .attachment-btn:hover {
+            background: rgba(59, 130, 246, 0.2);
+        }
+    </style>
+</head>
+<body class="font-sans bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+    <div id="loading" class="fixed inset-0 bg-white dark:bg-gray-900 flex items-center justify-center z-[200]">
+        <div class="text-center">
+            <div class="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+            <p class="text-gray-600 dark:text-gray-400">Loading App...</p>
+        </div>
+    </div>
+
+    <div id="app-container">
+        <!-- Sidebar Overlay (Mobile) -->
+        <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+        <!-- Main Layout -->
+        <div class="flex flex-1 overflow-hidden">
+            <!-- Sidebar -->
+            <aside id="sidebar" class="sidebar bg-gray-50 dark:bg-gray-800 flex flex-col border-r border-gray-200 dark:border-gray-700">
+                <!-- Sidebar Header -->
+                <div class="p-4 border-b border-gray-200 dark:border-gray-700">
+                    <button id="new-chat-btn" class="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-xl font-medium transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                        </svg>
+                        New Chat
+                    </button>
+                </div>
+
+                <!-- Chat History -->
+                <div class="flex-1 overflow-y-auto p-2">
+                    <div id="chat-history" class="space-y-1"></div>
+                </div>
+
+                <!-- Sidebar Footer -->
+                <div class="p-4 border-t border-gray-200 dark:border-gray-700 space-y-2">
+                    <button id="settings-btn" class="w-full flex items-center gap-3 px-4 py-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                        </svg>
+                        Settings
+                    </button>
+                    <button id="dark-mode-btn" class="w-full flex items-center gap-3 px-4 py-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors">
+                        <svg id="dark-mode-icon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+                        </svg>
+                        <span id="dark-mode-text">Dark Mode</span>
+                    </button>
+                </div>
+            </aside>
+
+            <!-- Main Content -->
+            <main class="flex-1 flex flex-col min-w-0">
+                <!-- Header -->
+                <header class="flex items-center gap-4 px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+                    <button id="menu-btn" class="md:hidden p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                        </svg>
+                    </button>
+                    <h1 id="chat-title" class="text-lg font-semibold truncate flex-1">New Chat</h1>
+                    <button id="system-prompt-btn" class="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg" title="System Prompt">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                        </svg>
+                    </button>
+                </header>
+
+                <!-- Chat Messages -->
+                <div id="chat-container" class="chat-container">
+                    <div id="messages" class="max-w-3xl mx-auto px-4 py-6 space-y-6"></div>
+                    <div id="welcome-screen" class="flex flex-col items-center justify-center h-full px-4 py-12">
+                        <div class="w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl flex items-center justify-center mb-6">
+                            <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path>
+                            </svg>
+                        </div>
+                        <h2 class="text-2xl font-bold mb-2 text-center">Universal AI Chat</h2>
+                        <p class="text-gray-500 dark:text-gray-400 text-center max-w-md mb-8">Start a conversation with AI. You can also send images! Configure your API key in settings to begin.</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg w-full">
+                            <button class="suggestion-btn p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl text-left transition-colors">
+                                <p class="font-medium mb-1">Explain a concept</p>
+                                <p class="text-sm text-gray-500 dark:text-gray-400">Help me understand quantum computing</p>
+                            </button>
+                            <button class="suggestion-btn p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl text-left transition-colors">
+                                <p class="font-medium mb-1">Write code</p>
+                                <p class="text-sm text-gray-500 dark:text-gray-400">Create a function to sort an array</p>
+                            </button>
+                            <button class="suggestion-btn p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl text-left transition-colors">
+                                <p class="font-medium mb-1">Analyze an image</p>
+                                <p class="text-sm text-gray-500 dark:text-gray-400">Upload a photo and ask questions</p>
+                            </button>
+                            <button class="suggestion-btn p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl text-left transition-colors">
+                                <p class="font-medium mb-1">Summarize text</p>
+                                <p class="text-sm text-gray-500 dark:text-gray-400">Summarize a long article for me</p>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Input Area -->
+                <div class="input-area bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700">
+                    <div class="max-w-3xl mx-auto">
+                        <!-- Image Preview Area -->
+                        <div id="image-preview-area" class="flex flex-wrap mb-2 hidden"></div>
+                        
+                        <div class="flex items-end gap-2 bg-gray-50 dark:bg-gray-800 rounded-2xl p-3">
+                            <!-- Attachment Button -->
+                            <button id="attach-btn" class="attachment-btn p-2 rounded-xl text-gray-500 hover:text-blue-500 transition-colors" title="Attach Image">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                                </svg>
+                            </button>
+                            <input type="file" id="image-input" accept="image/*" multiple class="hidden">
+                            
+                            <textarea id="message-input" rows="1" placeholder="Type your message or attach an image..." class="flex-1 bg-transparent outline-none resize-none max-h-32 text-base leading-6"></textarea>
+                            <button id="send-btn" class="p-2 bg-blue-500 hover:bg-blue-600 disabled:bg-gray-300 dark:disabled:bg-gray-600 text-white rounded-xl transition-colors disabled:cursor-not-allowed" disabled>
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-400 text-center mt-2">Press Enter to send, Shift+Enter for new line • Click 📷 to attach images</p>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden">
+        <div class="modal-content p-6">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">Settings</h2>
+                <button id="close-settings" class="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-2">OpenRouter API Key</label>
+                    <input type="password" id="api-key-input" placeholder="sk-or-v1-..." class="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-2">Model</label>
+                    <input type="text" id="model-input" placeholder="deepseek/deepseek-r1:free" class="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+                    <p class="text-xs text-gray-400 mt-1">For image analysis, use vision models like: google/gemini-2.0-flash-exp:free</p>
+                </div>
+                <div class="pt-4">
+                    <button id="save-settings" class="w-full py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-xl font-medium transition-colors">Save Settings</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- System Prompt Modal -->
+    <div id="system-prompt-modal" class="modal-backdrop hidden">
+        <div class="modal-content p-6">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">System Prompt</h2>
+                <button id="close-system-prompt" class="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-2">Define AI behavior for this chat</label>
+                    <textarea id="system-prompt-input" rows="6" placeholder="You are a helpful assistant..." class="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 resize-none"></textarea>
+                </div>
+                <div class="pt-4">
+                    <button id="save-system-prompt" class="w-full py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-xl font-medium transition-colors">Save System Prompt</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Rename Modal -->
+    <div id="rename-modal" class="modal-backdrop hidden">
+        <div class="modal-content p-6">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">Rename Chat</h2>
+                <button id="close-rename" class="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+            <div class="space-y-4">
+                <input type="text" id="rename-input" placeholder="Chat name..." class="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+                <button id="save-rename" class="w-full py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-xl font-medium transition-colors">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Viewer Modal -->
+    <div id="image-viewer-modal" class="image-modal hidden">
+        <button id="close-image-viewer" class="image-modal-close">&times;</button>
+        <img id="image-viewer-img" src="" alt="Full size image">
+    </div>
+
+    <script>
+        (function() {
+            'use strict';
+
+            // ==================== State Management ====================
+            var state = {
+                chats: [],
+                currentChatId: null,
+                apiKey: '',
+                model: 'deepseek/deepseek-r1:free',
+                darkMode: false,
+                isStreaming: false,
+                abortController: null,
+                pendingImages: [] // Store base64 images to send
+            };
+
+            // ==================== DOM Elements ====================
+            var elements = {};
+
+            function initElements() {
+                elements = {
+                    loading: document.getElementById('loading'),
+                    sidebar: document.getElementById('sidebar'),
+                    sidebarOverlay: document.getElementById('sidebar-overlay'),
+                    menuBtn: document.getElementById('menu-btn'),
+                    newChatBtn: document.getElementById('new-chat-btn'),
+                    chatHistory: document.getElementById('chat-history'),
+                    chatTitle: document.getElementById('chat-title'),
+                    chatContainer: document.getElementById('chat-container'),
+                    messages: document.getElementById('messages'),
+                    welcomeScreen: document.getElementById('welcome-screen'),
+                    messageInput: document.getElementById('message-input'),
+                    sendBtn: document.getElementById('send-btn'),
+                    settingsBtn: document.getElementById('settings-btn'),
+                    settingsModal: document.getElementById('settings-modal'),
+                    closeSettings: document.getElementById('close-settings'),
+                    apiKeyInput: document.getElementById('api-key-input'),
+                    modelInput: document.getElementById('model-input'),
+                    saveSettings: document.getElementById('save-settings'),
+                    darkModeBtn: document.getElementById('dark-mode-btn'),
+                    darkModeIcon: document.getElementById('dark-mode-icon'),
+                    darkModeText: document.getElementById('dark-mode-text'),
+                    systemPromptBtn: document.getElementById('system-prompt-btn'),
+                    systemPromptModal: document.getElementById('system-prompt-modal'),
+                    closeSystemPrompt: document.getElementById('close-system-prompt'),
+                    systemPromptInput: document.getElementById('system-prompt-input'),
+                    saveSystemPrompt: document.getElementById('save-system-prompt'),
+                    renameModal: document.getElementById('rename-modal'),
+                    closeRename: document.getElementById('close-rename'),
+                    renameInput: document.getElementById('rename-input'),
+                    saveRename: document.getElementById('save-rename'),
+                    suggestionBtns: document.querySelectorAll('.suggestion-btn'),
+                    attachBtn: document.getElementById('attach-btn'),
+                    imageInput: document.getElementById('image-input'),
+                    imagePreviewArea: document.getElementById('image-preview-area'),
+                    imageViewerModal: document.getElementById('image-viewer-modal'),
+                    closeImageViewer: document.getElementById('close-image-viewer'),
+                    imageViewerImg: document.getElementById('image-viewer-img')
+                };
+            }
+
+            // ==================== Local Storage ====================
+            function loadFromStorage() {
+                try {
+                    var savedChats = localStorage.getItem('ai_chat_history');
+                    if (savedChats) {
+                        state.chats = JSON.parse(savedChats);
+                    }
+                    state.apiKey = localStorage.getItem('ai_chat_api_key') || '';
+                    state.model = localStorage.getItem('ai_chat_model') || 'deepseek/deepseek-r1:free';
+                    state.darkMode = localStorage.getItem('ai_chat_dark_mode') === 'true';
+                } catch (e) {
+                    console.error('Error loading from storage:', e);
+                }
+            }
+
+            function saveChatsToStorage() {
+                try {
+                    localStorage.setItem('ai_chat_history', JSON.stringify(state.chats));
+                } catch (e) {
+                    console.error('Error saving chats:', e);
+                }
+            }
+
+            function saveSettingsToStorage() {
+                try {
+                    localStorage.setItem('ai_chat_api_key', state.apiKey);
+                    localStorage.setItem('ai_chat_model', state.model);
+                    localStorage.setItem('ai_chat_dark_mode', state.darkMode.toString());
+                } catch (e) {
+                    console.error('Error saving settings:', e);
+                }
+            }
+
+            // ==================== Dark Mode ====================
+            function applyDarkMode() {
+                if (state.darkMode) {
+                    document.documentElement.classList.add('dark');
+                    if (elements.darkModeIcon) {
+                        elements.darkModeIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>';
+                    }
+                    if (elements.darkModeText) {
+                        elements.darkModeText.textContent = 'Light Mode';
+                    }
+                } else {
+                    document.documentElement.classList.remove('dark');
+                    if (elements.darkModeIcon) {
+                        elements.darkModeIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>';
+                    }
+                    if (elements.darkModeText) {
+                        elements.darkModeText.textContent = 'Dark Mode';
+                    }
+                }
+            }
+
+            function toggleDarkMode() {
+                state.darkMode = !state.darkMode;
+                applyDarkMode();
+                saveSettingsToStorage();
+            }
+
+            // ==================== Sidebar ====================
+            function toggleSidebar() {
+                if (elements.sidebar && elements.sidebarOverlay) {
+                    elements.sidebar.classList.toggle('open');
+                    elements.sidebarOverlay.classList.toggle('active');
+                }
+            }
+
+            function closeSidebar() {
+                if (elements.sidebar && elements.sidebarOverlay) {
+                    elements.sidebar.classList.remove('open');
+                    elements.sidebarOverlay.classList.remove('active');
+                }
+            }
+
+            // ==================== Chat Management ====================
+            function generateId() {
+                return 'chat_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+            }
+
+            function createNewChat() {
+                var chat = {
+                    id: generateId(),
+                    title: 'New Chat',
+                    messages: [],
+                    systemPrompt: '',
+                    createdAt: Date.now()
+                };
+                state.chats.unshift(chat);
+                state.currentChatId = chat.id;
+                saveChatsToStorage();
+                renderChatHistory();
+                renderMessages();
+                closeSidebar();
+                updateChatTitle();
+                clearPendingImages();
+            }
+
+            function selectChat(chatId) {
+                state.currentChatId = chatId;
+                renderChatHistory();
+                renderMessages();
+                closeSidebar();
+                updateChatTitle();
+                clearPendingImages();
+            }
+
+            function getCurrentChat() {
+                if (!state.currentChatId) return null;
+                return state.chats.find(function(c) { return c.id === state.currentChatId; }) || null;
+            }
+
+            function updateChatTitle() {
+                var chat = getCurrentChat();
+                if (elements.chatTitle) {
+                    elements.chatTitle.textContent = chat ? chat.title : 'New Chat';
+                }
+            }
+
+            function deleteChat(chatId) {
+                if (confirm('Delete this chat?')) {
+                    state.chats = state.chats.filter(function(c) { return c.id !== chatId; });
+                    if (state.currentChatId === chatId) {
+                        state.currentChatId = state.chats.length > 0 ? state.chats[0].id : null;
+                    }
+                    saveChatsToStorage();
+                    renderChatHistory();
+                    renderMessages();
+                    updateChatTitle();
+                }
+            }
+
+            var renamingChatId = null;
+
+            function openRenameModal(chatId) {
+                renamingChatId = chatId;
+                var chat = state.chats.find(function(c) { return c.id === chatId; });
+                if (chat && elements.renameInput && elements.renameModal) {
+                    elements.renameInput.value = chat.title;
+                    elements.renameModal.classList.remove('hidden');
+                }
+            }
+
+            function closeRenameModal() {
+                if (elements.renameModal) {
+                    elements.renameModal.classList.add('hidden');
+                }
+                renamingChatId = null;
+            }
+
+            function saveRename() {
+                if (renamingChatId && elements.renameInput) {
+                    var newTitle = elements.renameInput.value.trim();
+                    if (newTitle) {
+                        var chat = state.chats.find(function(c) { return c.id === renamingChatId; });
+                        if (chat) {
+                            chat.title = newTitle;
+                            saveChatsToStorage();
+                            renderChatHistory();
+                            updateChatTitle();
+                        }
+                    }
+                }
+                closeRenameModal();
+            }
+
+            // ==================== Image Handling ====================
+            function handleImageSelect(e) {
+                var files = e.target.files;
+                if (!files || files.length === 0) return;
+
+                for (var i = 0; i < files.length; i++) {
+                    var file = files[i];
+                    if (!file.type.startsWith('image/')) continue;
+
+                    var reader = new FileReader();
+                    reader.onload = (function(f) {
+                        return function(event) {
+                            var base64 = event.target.result;
+                            state.pendingImages.push({
+                                name: f.name,
+                                type: f.type,
+                                base64: base64
+                            });
+                            renderImagePreviews();
+                            updateSendButton();
+                        };
+                    })(file);
+                    reader.readAsDataURL(file);
+                }
+                
+                // Reset input so same file can be selected again
+                e.target.value = '';
+            }
+
+            function renderImagePreviews() {
+                if (!elements.imagePreviewArea) return;
+
+                if (state.pendingImages.length === 0) {
+                    elements.imagePreviewArea.classList.add('hidden');
+                    elements.imagePreviewArea.innerHTML = '';
+                    return;
+                }
+
+                elements.imagePreviewArea.classList.remove('hidden');
+                var html = '';
+                state.pendingImages.forEach(function(img, index) {
+                    html += '<div class="image-preview-container">' +
+                        '<img src="' + img.base64 + '" class="image-preview" alt="Preview">' +
+                        '<button class="image-preview-remove" data-index="' + index + '">&times;</button>' +
+                        '</div>';
+                });
+                elements.imagePreviewArea.innerHTML = html;
+
+                // Add remove listeners
+                elements.imagePreviewArea.querySelectorAll('.image-preview-remove').forEach(function(btn) {
+                    btn.addEventListener('click', function() {
+                        var index = parseInt(btn.dataset.index);
+                        state.pendingImages.splice(index, 1);
+                        renderImagePreviews();
+                        updateSendButton();
+                    });
+                });
+            }
+
+            function clearPendingImages() {
+                state.pendingImages = [];
+                renderImagePreviews();
+            }
+
+            function openImageViewer(src) {
+                if (elements.imageViewerImg && elements.imageViewerModal) {
+                    elements.imageViewerImg.src = src;
+                    elements.imageViewerModal.classList.remove('hidden');
+                }
+            }
+
+            function closeImageViewer() {
+                if (elements.imageViewerModal) {
+                    elements.imageViewerModal.classList.add('hidden');
+                }
+            }
+
+            // ==================== Render Functions ====================
+            function renderChatHistory() {
+                if (!elements.chatHistory) return;
+                
+                if (state.chats.length === 0) {
+                    elements.chatHistory.innerHTML = '<p class="text-sm text-gray-400 text-center py-4">No chats yet</p>';
+                    return;
+                }
+
+                var html = '';
+                state.chats.forEach(function(chat) {
+                    var isActive = chat.id === state.currentChatId;
+                    var hasImages = chat.messages.some(function(m) { return m.images && m.images.length > 0; });
+                    html += '<div class="chat-item group flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer transition-colors ' + 
+                        (isActive ? 'bg-blue-100 dark:bg-blue-900/30' : 'hover:bg-gray-200 dark:hover:bg-gray-700') + '" data-chat-id="' + chat.id + '">' +
+                        '<svg class="w-4 h-4 flex-shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
+                        (hasImages ? 
+                            '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>' :
+                            '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path>') +
+                        '</svg>' +
+                        '<span class="flex-1 truncate text-sm">' + escapeHtml(chat.title) + '</span>' +
+                        '<div class="chat-actions flex items-center gap-1">' +
+                        '<button class="rename-btn p-1 hover:bg-gray-300 dark:hover:bg-gray-600 rounded" data-chat-id="' + chat.id + '" title="Rename">' +
+                        '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
+                        '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>' +
+                        '</svg>' +
+                        '</button>' +
+                        '<button class="delete-btn p-1 hover:bg-red-100 dark:hover:bg-red-900/30 rounded text-red-500" data-chat-id="' + chat.id + '" title="Delete">' +
+                        '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
+                        '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>' +
+                        '</svg>' +
+                        '</button>' +
+                        '</div>' +
+                        '</div>';
+                });
+                elements.chatHistory.innerHTML = html;
+
+                // Add event listeners
+                elements.chatHistory.querySelectorAll('.chat-item').forEach(function(item) {
+                    item.addEventListener('click', function(e) {
+                        if (!e.target.closest('.rename-btn') && !e.target.closest('.delete-btn')) {
+                            selectChat(item.dataset.chatId);
+                        }
+                    });
+                });
+
+                elements.chatHistory.querySelectorAll('.rename-btn').forEach(function(btn) {
+                    btn.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        openRenameModal(btn.dataset.chatId);
+                    });
+                });
+
+                elements.chatHistory.querySelectorAll('.delete-btn').forEach(function(btn) {
+                    btn.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        deleteChat(btn.dataset.chatId);
+                    });
+                });
+            }
+
+            function renderMessages() {
+                if (!elements.messages || !elements.welcomeScreen) return;
+
+                var chat = getCurrentChat();
+                
+                if (!chat || chat.messages.length === 0) {
+                    elements.messages.innerHTML = '';
+                    elements.welcomeScreen.style.display = 'flex';
+                    return;
+                }
+
+                elements.welcomeScreen.style.display = 'none';
+                
+                var html = '';
+                chat.messages.forEach(function(msg, index) {
+                    var isUser = msg.role === 'user';
+                    var isLastAI = !isUser && index === chat.messages.length - 1 && state.isStreaming;
+                    
+                    html += '<div class="flex ' + (isUser ? 'justify-end' : 'justify-start') + '">' +
+                        '<div class="max-w-[85%] ' + (isUser ? 'bg-blue-500 text-white' : 'bg-gray-100 dark:bg-gray-800') + ' rounded-2xl px-4 py-3">';
+                    
+                    // Render images if present
+                    if (msg.images && msg.images.length > 0) {
+                        html += '<div class="flex flex-wrap gap-2 mb-2">';
+                        msg.images.forEach(function(img) {
+                            html += '<img src="' + img.base64 + '" class="message-image" alt="Attached image" onclick="window.openImageViewer(\'' + img.base64.replace(/'/g, "\\'") + '\')">';
+                        });
+                        html += '</div>';
+                    }
+                    
+                    html += '<div class="message-content text-sm leading-relaxed">' + 
+                        (isUser ? escapeHtml(msg.content) : renderMarkdown(msg.content)) +
+                        (isLastAI ? '<span class="typing-cursor"></span>' : '') +
+                        '</div>' +
+                        '</div>' +
+                        '</div>';
+                });
+                
+                elements.messages.innerHTML = html;
+                scrollToBottom();
+            }
+
+            // Expose openImageViewer globally for onclick
+            window.openImageViewer = openImageViewer;
+
+            function scrollToBottom() {
+                if (elements.chatContainer) {
+                    elements.chatContainer.scrollTop = elements.chatContainer.scrollHeight;
+                }
+            }
+
+            function escapeHtml(text) {
+                if (!text) return '';
+                var div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+
+            function renderMarkdown(text) {
+                if (!text) return '';
+                try {
+                    if (typeof marked !== 'undefined' && marked.parse) {
+                        return marked.parse(text);
+                    }
+                    return escapeHtml(text).replace(/\n/g, '<br>');
+                } catch (e) {
+                    return escapeHtml(text).replace(/\n/g, '<br>');
+                }
+            }
+
+            // ==================== API Communication ====================
+            async function sendMessage(content) {
+                var hasContent = content && content.trim();
+                var hasImages = state.pendingImages.length > 0;
+                
+                if (!hasContent && !hasImages) return;
+                if (state.isStreaming) return;
+                
+                if (!state.apiKey) {
+                    alert('Please set your OpenRouter API key in settings.');
+                    openSettingsModal();
+                    return;
+                }
+
+                var chat = getCurrentChat();
+                if (!chat) {
+                    createNewChat();
+                    chat = getCurrentChat();
+                }
+
+                // Create user message with images
+                var userMessage = {
+                    role: 'user',
+                    content: content ? content.trim() : (hasImages ? 'What do you see in this image?' : ''),
+                    images: state.pendingImages.slice() // Copy images
+                };
+                
+                chat.messages.push(userMessage);
+                
+                // Auto-generate title from first message
+                if (chat.messages.length === 1) {
+                    var titleText = hasImages ? '📷 ' + (content ? content.trim() : 'Image') : content.trim();
+                    chat.title = titleText.substring(0, 30) + (titleText.length > 30 ? '...' : '');
+                    renderChatHistory();
+                    updateChatTitle();
+                }
+
+                saveChatsToStorage();
+                clearPendingImages();
+                renderMessages();
+                
+                if (elements.messageInput) {
+                    elements.messageInput.value = '';
+                    elements.messageInput.style.height = 'auto';
+                }
+                updateSendButton();
+
+                // Prepare messages for API
+                var apiMessages = [];
+                if (chat.systemPrompt) {
+                    apiMessages.push({ role: 'system', content: chat.systemPrompt });
+                }
+                
+                chat.messages.forEach(function(m) {
+                    if (m.images && m.images.length > 0) {
+                        // Build multimodal content for vision models
+                        var contentParts = [];
+                        
+                        // Add images first
+                        m.images.forEach(function(img) {
+                            contentParts.push({
+                                type: 'image_url',
+                                image_url: {
+                                    url: img.base64
+                                }
+                            });
+                        });
+                        
+                        // Add text
+                        if (m.content) {
+                            contentParts.push({
+                                type: 'text',
+                                text: m.content
+                            });
+                        }
+                        
+                        apiMessages.push({
+                            role: m.role,
+                            content: contentParts
+                        });
+                    } else {
+                        apiMessages.push({ role: m.role, content: m.content });
+                    }
+                });
+
+                // Add placeholder for AI response
+                chat.messages.push({ role: 'assistant', content: '' });
+                state.isStreaming = true;
+                renderMessages();
+
+                try {
+                    state.abortController = new AbortController();
+                    
+                    var response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': 'Bearer ' + state.apiKey,
+                            'HTTP-Referer': window.location.href,
+                            'X-Title': 'Universal AI Chat'
+                        },
+                        body: JSON.stringify({
+                            model: state.model,
+                            messages: apiMessages,
+                            stream: true
+                        }),
+                        signal: state.abortController.signal
+                    });
+
+                    if (!response.ok) {
+                        var errorData = await response.json().catch(function() { return {}; });
+                        throw new Error(errorData.error?.message || 'API request failed: ' + response.status);
+                    }
+
+                    var reader = response.body.getReader();
+                    var decoder = new TextDecoder();
+                    var buffer = '';
+
+                    while (true) {
+                        var result = await reader.read();
+                        if (result.done) break;
+
+                        buffer += decoder.decode(result.value, { stream: true });
+                        var lines = buffer.split('\n');
+                        buffer = lines.pop() || '';
+
+                        for (var i = 0; i < lines.length; i++) {
+                            var line = lines[i].trim();
+                            if (line.startsWith('data: ')) {
+                                var data = line.slice(6);
+                                if (data === '[DONE]') continue;
+                                
+                                try {
+                                    var parsed = JSON.parse(data);
+                                    var delta = parsed.choices?.[0]?.delta?.content;
+                                    if (delta) {
+                                        var lastMsg = chat.messages[chat.messages.length - 1];
+                                        if (lastMsg && lastMsg.role === 'assistant') {
+                                            lastMsg.content += delta;
+                                            renderMessages();
+                                        }
+                                    }
+                                } catch (e) {
+                                    // Ignore parse errors for incomplete chunks
+                                }
+                            }
+                        }
+                    }
+                } catch (error) {
+                    if (error.name === 'AbortError') {
+                        console.log('Request aborted');
+                    } else {
+                        console.error('API Error:', error);
+                        var lastMsg = chat.messages[chat.messages.length - 1];
+                        if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.content) {
+                            lastMsg.content = 'Error: ' + error.message;
+                        }
+                        renderMessages();
+                    }
+                } finally {
+                    state.isStreaming = false;
+                    state.abortController = null;
+                    saveChatsToStorage();
+                    renderMessages();
+                }
+            }
+
+            // ==================== Settings Modal ====================
+            function openSettingsModal() {
+                if (elements.apiKeyInput) elements.apiKeyInput.value = state.apiKey;
+                if (elements.modelInput) elements.modelInput.value = state.model;
+                if (elements.settingsModal) elements.settingsModal.classList.remove('hidden');
+            }
+
+            function closeSettingsModal() {
+                if (elements.settingsModal) elements.settingsModal.classList.add('hidden');
+            }
+
+            function saveSettings() {
+                if (elements.apiKeyInput) state.apiKey = elements.apiKeyInput.value.trim();
+                if (elements.modelInput) state.model = elements.modelInput.value.trim() || 'deepseek/deepseek-r1:free';
+                saveSettingsToStorage();
+                closeSettingsModal();
+            }
+
+            // ==================== System Prompt Modal ====================
+            function openSystemPromptModal() {
+                var chat = getCurrentChat();
+                if (elements.systemPromptInput) {
+                    elements.systemPromptInput.value = chat ? chat.systemPrompt || '' : '';
+                }
+                if (elements.systemPromptModal) elements.systemPromptModal.classList.remove('hidden');
+            }
+
+            function closeSystemPromptModal() {
+                if (elements.systemPromptModal) elements.systemPromptModal.classList.add('hidden');
+            }
+
+            function saveSystemPrompt() {
+                var chat = getCurrentChat();
+                if (chat && elements.systemPromptInput) {
+                    chat.systemPrompt = elements.systemPromptInput.value.trim();
+                    saveChatsToStorage();
+                }
+                closeSystemPromptModal();
+            }
+
+            // ==================== Input Handling ====================
+            function updateSendButton() {
+                if (elements.sendBtn && elements.messageInput) {
+                    var hasText = elements.messageInput.value.trim().length > 0;
+                    var hasImages = state.pendingImages.length > 0;
+                    elements.sendBtn.disabled = (!hasText && !hasImages) || state.isStreaming;
+                }
+            }
+
+            function autoResizeTextarea() {
+                if (elements.messageInput) {
+                    elements.messageInput.style.height = 'auto';
+                    elements.messageInput.style.height = Math.min(elements.messageInput.scrollHeight, 128) + 'px';
+                }
+            }
+
+            function handleKeyDown(e) {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    var hasText = elements.messageInput && elements.messageInput.value.trim();
+                    var hasImages = state.pendingImages.length > 0;
+                    if (hasText || hasImages) {
+                        sendMessage(elements.messageInput ? elements.messageInput.value : '');
+                    }
+                }
+            }
+
+            // ==================== Event Listeners ====================
+            function setupEventListeners() {
+                // Menu toggle
+                if (elements.menuBtn) {
+                    elements.menuBtn.addEventListener('click', toggleSidebar);
+                }
+                if (elements.sidebarOverlay) {
+                    elements.sidebarOverlay.addEventListener('click', closeSidebar);
+                }
+
+                // New chat
+                if (elements.newChatBtn) {
+                    elements.newChatBtn.addEventListener('click', createNewChat);
+                }
+
+                // Settings
+                if (elements.settingsBtn) {
+                    elements.settingsBtn.addEventListener('click', openSettingsModal);
+                }
+                if (elements.closeSettings) {
+                    elements.closeSettings.addEventListener('click', closeSettingsModal);
+                }
+                if (elements.saveSettings) {
+                    elements.saveSettings.addEventListener('click', saveSettings);
+                }
+                if (elements.settingsModal) {
+                    elements.settingsModal.addEventListener('click', function(e) {
+                        if (e.target === elements.settingsModal) closeSettingsModal();
+                    });
+                }
+
+                // Dark mode
+                if (elements.darkModeBtn) {
+                    elements.darkModeBtn.addEventListener('click', toggleDarkMode);
+                }
+
+                // System prompt
+                if (elements.systemPromptBtn) {
+                    elements.systemPromptBtn.addEventListener('click', openSystemPromptModal);
+                }
+                if (elements.closeSystemPrompt) {
+                    elements.closeSystemPrompt.addEventListener('click', closeSystemPromptModal);
+                }
+                if (elements.saveSystemPrompt) {
+                    elements.saveSystemPrompt.addEventListener('click', saveSystemPrompt);
+                }
+                if (elements.systemPromptModal) {
+                    elements.systemPromptModal.addEventListener('click', function(e) {
+                        if (e.target === elements.systemPromptModal) closeSystemPromptModal();
+                    });
+                }
+
+                // Rename modal
+                if (elements.closeRename) {
+                    elements.closeRename.addEventListener('click', closeRenameModal);
+                }
+                if (elements.saveRename) {
+                    elements.saveRename.addEventListener('click', saveRename);
+                }
+                if (elements.renameModal) {
+                    elements.renameModal.addEventListener('click', function(e) {
+                        if (e.target === elements.renameModal) closeRenameModal();
+                    });
+                }
+                if (elements.renameInput) {
+                    elements.renameInput.addEventListener('keydown', function(e) {
+                        if (e.key === 'Enter') saveRename();
+                    });
+                }
+
+                // Message input
+                if (elements.messageInput) {
+                    elements.messageInput.addEventListener('input', function() {
+                        updateSendButton();
+                        autoResizeTextarea();
+                    });
+                    elements.messageInput.addEventListener('keydown', handleKeyDown);
+                }
+
+                // Send button
+                if (elements.sendBtn) {
+                    elements.sendBtn.addEventListener('click', function() {
+                        var hasText = elements.messageInput && elements.messageInput.value.trim();
+                        var hasImages = state.pendingImages.length > 0;
+                        if (hasText || hasImages) {
+                            sendMessage(elements.messageInput ? elements.messageInput.value : '');
+                        }
+                    });
+                }
+
+                // Image attachment
+                if (elements.attachBtn) {
+                    elements.attachBtn.addEventListener('click', function() {
+                        if (elements.imageInput) {
+                            elements.imageInput.click();
+                        }
+                    });
+                }
+                if (elements.imageInput) {
+                    elements.imageInput.addEventListener('change', handleImageSelect);
+                }
+
+                // Image viewer
+                if (elements.closeImageViewer) {
+                    elements.closeImageViewer.addEventListener('click', closeImageViewer);
+                }
+                if (elements.imageViewerModal) {
+                    elements.imageViewerModal.addEventListener('click', function(e) {
+                        if (e.target === elements.imageViewerModal) closeImageViewer();
+                    });
+                }
+
+                // Suggestion buttons
+                if (elements.suggestionBtns) {
+                    elements.suggestionBtns.forEach(function(btn) {
+                        btn.addEventListener('click', function() {
+                            var text = btn.querySelector('p:last-child');
+                            if (text && elements.messageInput) {
+                                elements.messageInput.value = text.textContent;
+                                updateSendButton();
+                                autoResizeTextarea();
+                                elements.messageInput.focus();
+                            }
+                        });
+                    });
+                }
+
+                // Handle paste for images
+                document.addEventListener('paste', function(e) {
+                    var items = e.clipboardData?.items;
+                    if (!items) return;
+
+                    for (var i = 0; i < items.length; i++) {
+                        if (items[i].type.indexOf('image') !== -1) {
+                            var file = items[i].getAsFile();
+                            if (file) {
+                                var reader = new FileReader();
+                                reader.onload = function(event) {
+                                    state.pendingImages.push({
+                                        name: '/images/ImageUpload.jpg',
+                                        type: 'image/png',
+                                        base64: event.target.result
+                                    });
+                                    renderImagePreviews();
+                                    updateSendButton();
+                                };
+                                reader.readAsDataURL(file);
+                            }
+                        }
+                    }
+                });
+
+                // Handle drag and drop
+                var dropZone = elements.chatContainer || document.body;
+                dropZone.addEventListener('dragover', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                });
+                dropZone.addEventListener('drop', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    var files = e.dataTransfer?.files;
+                    if (!files) return;
+
+                    for (var i = 0; i < files.length; i++) {
+                        var file = files[i];
+                        if (!file.type.startsWith('image/')) continue;
+
+                        var reader = new FileReader();
+                        reader.onload = (function(f) {
+                            return function(event) {
+                                state.pendingImages.push({
+                                    name: f.name,
+                                    type: f.type,
+                                    base64: event.target.result
+                                });
+                                renderImagePreviews();
+                                updateSendButton();
+                            };
+                        })(file);
+                        reader.readAsDataURL(file);
+                    }
+                });
+            }
+
+            // ==================== Initialization ====================
+            function init() {
+                try {
+                    initElements();
+                    loadFromStorage();
+                    applyDarkMode();
+                    
+                    // Select first chat or show welcome
+                    if (state.chats.length > 0 && !state.currentChatId) {
+                        state.currentChatId = state.chats[0].id;
+                    }
+                    
+                    renderChatHistory();
+                    renderMessages();
+                    updateChatTitle();
+                    setupEventListeners();
+                    
+                    // Hide loading screen
+                    if (elements.loading) {
+                        elements.loading.style.display = 'none';
+                    }
+                } catch (e) {
+                    console.error('Initialization error:', e);
+                    if (elements.loading) {
+                        elements.loading.innerHTML = '<p class="text-red-500">Error loading app. Please refresh.</p>';
+                    }
+                }
+            }
+
+            // Start app when DOM is ready
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', init);
+            } else {
+                init();
+            }
+        })();
+    </script>
+</body>
+      </html>
